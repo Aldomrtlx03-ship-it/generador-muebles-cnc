@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <title>Generador de muebles CNC</title>
-<meta name="description" content="Aplicación para diseñar muebles de tablero, verlos en 3D y generar vectores de corte CNC. Se elige librero, gabinete, buró, mesa, escritorio, banco, vanity de baño o repisa flotante, se ajustan medidas y la app compensa fresas de 1/8 y 1/4 de pulgada, acomoda piezas en placas y exporta DXF, SVG y lista de corte. Escenario azul con mueble de madera; configurador CAD/CAM, nesting, router.">
+<meta name="description" content="Aplicación para diseñar muebles de tablero, verlos en 3D y generar vectores de corte CNC. Se elige librero, gabinete, buró, mesa, escritorio, banco, vanity de baño, tocador con cajones y espejo o repisa flotante, se ajustan medidas y la app compensa fresas de 1/8 y 1/4 de pulgada, acomoda piezas en placas y exporta DXF, SVG y lista de corte. Escenario azul con mueble de madera; configurador CAD/CAM, nesting, router.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -66,7 +66,7 @@ td button{border:0;background:none;padding:0;text-align:left;font-weight:600;jus
   <section id="stage">
     <div id="view"></div><p id="noGL" hidden>Este navegador no pudo iniciar la vista 3D. Los vectores y la lista de corte siguen funcionando.</p>
     <header><h1>Generador de muebles CNC</h1><p id="dims"></p></header>
-    <div class="ctl"><label>Despiezar <input id="explode" type="range" min="0" max="100" value="0"></label><label id="doorL">Abrir puertas <input id="open" type="range" min="0" max="100" value="35"></label>
+    <div class="ctl"><label>Despiezar <input id="explode" type="range" min="0" max="100" value="0"></label><label id="doorL"><span id="doorT">Abrir puertas</span> <input id="open" type="range" min="0" max="100" value="35"></label>
     <span class="row"><button id="vIso">Vista general</button><button id="vFront">Frente</button><button id="vSide">Lado</button></span></div>
   </section>
   <section class="band">
@@ -75,7 +75,7 @@ td button{border:0;background:none;padding:0;text-align:left;font-weight:600;jus
     <dl id="stats"></dl>
     <svg id="sheet" role="img" aria-label="Piezas acomodadas en la placa con el recorrido de la fresa"></svg>
     <div class="row"><button id="zi" aria-label="Acercar">+</button><button id="zo" aria-label="Alejar">−</button><button id="zf">Ver placa completa</button><button id="zc">Ver una esquina</button></div>
-    <p class="key note"><span><i style="background:var(--cut)"></i><span id="kO"></span></span><span><i style="background:var(--slot)"></i><span id="kI"></span></span><span id="kC"><i style="background:var(--cup)"></i>Cazoleta de bisagra, 12.5 mm de profundidad</span><span id="kB"><i style="background:#b0189a"></i><span id="kBt"></span></span></p>
+    <p class="key note"><span><i style="background:var(--cut)"></i><span id="kO"></span></span><span><i style="background:var(--slot)"></i><span id="kI"></span></span><span id="kC"><i style="background:var(--cup)"></i><span id="kCt"></span></span><span id="kB"><i style="background:#b0189a"></i><span id="kBt"></span></span></p>
     <p class="note">La banda de color es el material que quita la fresa y la línea fina es su centro. Toca una pieza para acercarla; arrastra para moverte.</p>
   </section>
   <section class="band" id="export">
@@ -85,7 +85,7 @@ td button{border:0;background:none;padding:0;text-align:left;font-weight:600;jus
     <div class="row"><button class="main" id="dl">Descargar DXF, SVG y lista (.zip)</button><button id="dlSvg">SVG de esta placa</button><button id="cp">Copiar DXF de esta placa</button><button id="sv">Guardar proyecto</button><label class="file">Abrir proyecto<input id="op" type="file" accept=".json" style="width:1px;opacity:0;padding:0"></label></div>
     <p id="say" role="status"></p>
   </section>
-  <section class="band"><h2>Lista de corte</h2><table><thead><tr><th>Pieza</th><th>Cant.</th><th>Largo</th><th>Ancho</th></tr></thead><tbody id="list"></tbody></table><p class="note">Medidas en milímetros, con espigas incluidas. Mide tu tablero con calibrador y corta una unión de prueba antes de la placa completa.</p></section>
+  <section class="band"><h2>Lista de corte</h2><table><thead><tr><th>Pieza</th><th>Cant.</th><th>Largo</th><th>Ancho</th></tr></thead><tbody id="list"></tbody></table><div id="hw" hidden><h2 style="margin-top:26px">Herrajes y compras</h2><ul id="hwL"></ul></div><p class="note">Medidas en milímetros, con espigas incluidas. Mide tu tablero con calibrador y corta una unión de prueba antes de la placa completa.</p></section>
 </main></div>
 <script src="core.js"></script>
 <script src="lib/three.min.js"></script>

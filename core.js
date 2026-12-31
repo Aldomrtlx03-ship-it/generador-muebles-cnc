@@ -10,7 +10,7 @@
   /* ---------- tableros y uniones ---------- */
   // Un tablero ocupa o + u·U + v·V + n·N, con u en [0,w], v en [0,h], n en [0,t].
   function panel(name, w, h, t, o, U, V, extra) {
-    return Object.assign({ name, w, h, t, o, U, V, N: cross(U, V), edges: { bottom: [], right: [], top: [], left: [] }, holes: [], cuts: [], circles: [] }, extra);
+    return Object.assign({ name, w, h, t, o, U, V, N: cross(U, V), edges: { bottom: [], right: [], top: [], left: [] }, holes: [], cuts: [], grooves: [], circles: [] }, extra);
   }
   function tabLayout(L) {
     const n = Math.max(1, Math.min(5, Math.round(L / 260)));
@@ -18,7 +18,8 @@
     return Array.from({ length: n }, (_, i) => { const c = L * (i + 0.5) / n; return [c - tw / 2, c + tw / 2]; });
   }
   // Espigas en un canto de A que atraviesan B; la caja en B lleva la holgura.
-  function joint(A, edge, B, fit, share) {
+  // Con edgeB, la caja es una muesca abierta en ese canto de B (unión de esquina).
+  function joint(A, edge, B, fit, share, edgeB) {
     const vert = edge === 'left' || edge === 'right';
     const L = vert ? A.h : A.w;
     for (const [a, b] of share ? [[L * (1 - share) / 2, L * (1 + share) / 2]] : tabLayout(L)) {
@@ -31,10 +32,12 @@
         pts.push([dot(p, B.U), dot(p, B.V)]);
       }
       const us = pts.map(p => p[0]), vs = pts.map(p => p[1]), g = fit / 2;
-      B.holes.push([Math.min(...us) - g, Math.min(...vs) - g, Math.max(...us) + g, Math.max(...vs) + g]);
+      if (edgeB) { const q = edgeB === 'left' || edgeB === 'right' ? vs : us; B.edges[edgeB].push({ a: Math.min(...q) - g, b: Math.max(...q) + g, d: -A.t - g }); }
+      else B.holes.push([Math.min(...us) - g, Math.min(...vs) - g, Math.max(...us) + g, Math.max(...vs) + g]);
     }
   }
   function outline(p) {
+    if (p.poly) return p.poly;
     const { w, h, edges: e } = p, pts = [], up = (a, b) => a.a - b.a, dn = (a, b) => b.a - a.a;
     pts.push([0, 0]);
     for (const f of [...e.bottom].sort(up)) pts.push([f.a, 0], [f.a, -f.d], [f.b, -f.d], [f.b, 0]);
@@ -55,6 +58,12 @@
     [[1, 1, 90], [1, -1, 0], [-1, -1, -90], [-1, 1, 180]].forEach(([i, j, a0]) => { for (let k = 0; k <= 16; k++) { const a = (a0 - k * 90 / 16) * Math.PI / 180; out.push([x + i * (w / 2 - r) + r * Math.cos(a), y + j * (h / 2 - r) + r * Math.sin(a)]); } });
     return out;
   }
+  // Rectángulo redondeado con arcos exactos, antihorario.
+  function rrect(x, y, w, h, r) {
+    const k = Math.tan(Math.PI / 8), a = w / 2, b = h / 2;
+    return [[-a + r, -b, 0], [a - r, -b, k], [a, -b + r, 0], [a, b - r, k], [a - r, b, 0], [-a + r, b, k], [-a, b - r, 0], [-a, -b + r, k]].map(p => ({ x: x + p[0], y: y + p[1], b: p[2] }));
+  }
+  const grown = (g, o) => rrect(g.x, g.y, g.w + 2 * o, g.h + 2 * o, g.r + o);
   const ANCHOR = 8; // barreno para taquete o pija de muro
 
   /* ---------- generadores ---------- */
@@ -181,6 +190,69 @@
     return { panels: P, span: s.rails === 'two' || s.low ? 0 : 0, gap: hs - s.railH - (s.low ? s.arch + 60 + t : s.arch), dd: ds };
   }
 
+  // Tocador: dos torres de cajones, cajón central y marco de espejo con canal para LED.
+  const SLIDES = [250, 300, 350, 400, 450, 500, 550], SLIDE_GAP = 12.7;
+  function dresser(s) {
+    const { W, H, D, t, fit, over: ov, pedW, rows, kick } = s, P = [], errs = [], notes = [], hw = [], ds = D - 10, hs = H - t, inset = 15, zb = inset + t, zf = ds - t, g = 3;
+    const inner = pedW - 2 * t, knee = W - 2 * ov - 2 * pedW, x1 = W - ov - pedW, zr = zb + 10;
+    const top = panel('Cubierta', W, D, t, [0, H, 0], X, Z); P.push(top);
+    const slide = z0 => SLIDES.filter(l => l <= zf - z0 - 8).pop() || 0, fh = (hs - kick - g) / rows - g, used = {};
+    if (inner - 2 * SLIDE_GAP - 2 * t < 80) errs.push('Las torres son muy angostas para un cajón con correderas. Aumenta el ancho de torre.');
+    if (knee < 300) errs.push(`Solo quedan ${Math.round(knee)} mm entre torres. Aumenta el ancho del tocador o reduce las torres.`);
+    if (fh - t - 23 < 55) errs.push('Los cajones de las torres quedan muy bajos para una corredera de 45 mm. Usa menos cajones o aumenta el alto.');
+    if (!slide(zr + t)) errs.push('El fondo no alcanza para correderas de 250 mm. Aumenta el fondo.');
+    if (errs.length) return { panels: P, span: 0, gap: 999, dd: ds, errs };
+    if (knee < 500) notes.push(`El hueco para las piernas mide ${Math.round(knee)} mm. Para sentarse cómodo conviene tener 500 mm o más.`);
+    const free = hs - s.centerH; if (free < 600) notes.push(`Bajo el cajón central quedan ${Math.round(free)} mm libres. Para una silla normal conviene tener 600 mm o más.`);
+    // Cajón: x0 y ancho del vano, y del frente, alto del frente, despeje inferior de la caja.
+    const drawer = (id, x, w, y, h, lift, z0, pull) => {
+      const l = slide(z0), bw = w - 2 * SLIDE_GAP, bx = x + SLIDE_GAP, by = y + lift, bh = h - lift - 15, z1 = zf - l, ex = { pull: pull * l, slide: D * 0.7 }, n = k => `Cajón ${id} ${k}`;
+      used[l] = (used[l] || 0) + 1;
+      const face = panel(n('frente'), w - 2 * g, h, t, [x + g, y, zf], X, Y, { ...ex, knob: [w / 2 - g, h / 2] });
+      const L = panel(n('lateral izq.'), l, bh, t, [bx + t, by, z1], Z, Y, ex), R = panel(n('lateral der.'), l, bh, t, [bx + bw, by, z1], Z, Y, ex);
+      const a = panel(n('contrafrente'), bw - 2 * t, bh, t, [bx + t, by, zf - t], X, Y, ex), b = panel(n('respaldo'), bw - 2 * t, bh, t, [bx + t, by, z1], X, Y, ex);
+      for (const [q, e] of [[a, 'right'], [b, 'left']]) { joint(q, 'left', L, fit, 1 / 3, e); joint(q, 'right', R, fit, 1 / 3, e); }
+      const f = panel(n('fondo'), bw - 2 * t, l - 2 * t, t, [bx + t, by + 10 + t, z1 + t], X, Z, ex);
+      joint(f, 'left', L, fit); joint(f, 'right', R, fit);
+      face.circles.push({ x: w / 2 - g, y: h / 2, d: 5, depth: 0 }); a.circles.push({ x: a.w / 2, y: y + h / 2 - by, d: 5, depth: 0 });
+      P.push(face, a, b, L, R, f);
+    };
+    const mids = [];
+    for (const [k, x] of [['I', ov], ['D', x1]]) {
+      const nm = k === 'I' ? 'izquierda' : 'derecha';
+      const L = panel(`Torre ${nm} costado izq.`, ds, hs, t, [x + t, 0, 0], Z, Y), R = panel(`Torre ${nm} costado der.`, ds, hs, t, [x + pedW, 0, 0], Z, Y);
+      const base = panel(`Torre ${nm} base`, inner, zf - 2 - zb, t, [x + t, kick + t, zb], X, Z), back = panel(`Torre ${nm} trasera`, inner, hs - kick, t, [x + t, kick, inset], X, Y), zo = panel(`Torre ${nm} zócalo`, inner, kick, t, [x + t, 0, ds - 15 - t], X, Y);
+      for (const q of [L, R]) joint(q, 'top', top, fit);
+      for (const q of [base, back, zo]) { joint(q, 'left', L, fit); joint(q, 'right', R, fit); }
+      joint(back, 'top', top, fit); P.push(L, R, base, back, zo); mids.push(k === 'I' ? R : L);
+      for (let i = 0; i < rows; i++) drawer(k + (rows - i), x + t, inner, kick + g + i * (fh + g), fh, t + 8, zb, 1 - i / rows * 0.75);
+    }
+    const kx = ov + pedW, rail = panel('Travesaño del hueco', knee, Math.min(150, free - 50), t, [kx, hs - Math.min(150, free - 50), zr], X, Y);
+    joint(rail, 'left', mids[0], fit); joint(rail, 'right', mids[1], fit); joint(rail, 'top', top, fit); P.push(rail);
+    drawer('central', kx, knee, hs - s.centerH - g, s.centerH, 10, zr + t, 0.5);
+    for (const l in used) hw.push(`${used[l]} ${used[l] > 1 ? 'pares' : 'par'} de correderas telescópicas de ${l} mm (12.7 mm por lado)`);
+    hw.push(`${2 * rows + 1} perillas con tornillo de 5 mm`);
+    let tall = H;
+    if (s.mirror) {
+      const { mW, mH, band, ledW, ledZ } = s, r = Math.min(35, band * 0.6), ow = mW - 2 * band, oh = mH - 2 * band, x = (W - mW) / 2;
+      if (mW > W) errs.push('El marco del espejo es más ancho que el tocador. Reduce su ancho.');
+      if (ow < 150 || oh < 150) errs.push('El marco deja muy poco espejo. Reduce el ancho del borde o aumenta el marco.');
+      if (ledZ > t - 5) errs.push(`El canal LED de ${ledZ} mm es muy hondo para tablero de ${t} mm. Deja al menos 5 mm de fondo.`);
+      if (ledW > band - 20) errs.push('El canal LED no cabe en el borde del marco. Haz el borde más ancho.');
+      if (!errs.length) {
+        const shape = () => roundRect(mW / 2, mH / 2, mW, mH, r).reverse();
+        const bk = panel('Respaldo de espejo', mW, mH, t, [x, H, 0], X, Y, { poly: shape() }), fr = panel('Marco de espejo', mW, mH, t, [x, H, t], X, Y, { poly: shape(), glass: [mW / 2, mH / 2, ow - 2, oh - 2] });
+        fr.cuts.push(roundRect(mW / 2, mH / 2, ow, oh, 12)); fr.grooves.push({ x: mW / 2, y: mH / 2, w: mW - band, h: mH - band, r: Math.max(r - band / 2, ledW / 2 + 6), gw: ledW, depth: ledZ });
+        for (const q of [bk, fr]) q.circles.push({ x: mW / 2, y: band / 2, d: 8, depth: 0, cable: true });
+        for (const u of [0.25, 0.75]) bk.circles.push({ x: mW * u, y: mH * 0.75, d: ANCHOR, depth: 0 });
+        const c = 12, len = 2 * (mW - band + mH - band) / 1000;
+        hw.push(`Espejo de ${Math.round(ow - 2)} × ${Math.round(oh - 2)} mm con esquinas de ${c} mm de radio`, `${(Math.ceil(len * 10) / 10).toFixed(1)} m de tira LED flexible para canal de ${ledW} × ${ledZ} mm, con fuente de bajo voltaje`);
+        P.push(bk, fr); tall = H + mH;
+      }
+    }
+    return { panels: P, span: 0, gap: 999, dd: ds, errs, notes, hw, tall, wall: s.mirror };
+  }
+
   /* ---------- compensación de fresa ---------- */
   // Vértices {x,y,b}: b es el "bulge" del tramo que sale del vértice (tan de 1/4 del ángulo; + antihorario).
   // Todos los contornos se recorren con el material a la izquierda, así la fresa va siempre a la derecha.
@@ -229,21 +301,26 @@
   /* ---------- proyecto completo ---------- */
   const D300 = s => s.D > 300;
   function build(s) {
-    const m = s.kind === 'table' ? table(s) : s.kind === 'shelf' ? floating(s) : carcass(s), rO = s.dOut / 2, rI = s.dIn / 2, errors = [...(m.errs || [])], warns = [];
+    const m = s.kind === 'table' ? table(s) : s.kind === 'shelf' ? floating(s) : s.kind === 'dresser' ? dresser(s) : carcass(s), rO = s.dOut / 2, rI = s.dIn / 2, errors = [...(m.errs || [])], warns = [...(m.notes || [])];
     const f = v => +v.toFixed(2);
     // Dos alivios contiguos ocupan 2·√2·r; sin alivios basta el diámetro.
     const need = d => s.dog ? d * Math.SQRT2 : d;
     const slot = Math.min(...m.panels.flatMap(p => p.holes.map(h => Math.min(h[2] - h[0], h[3] - h[1])))), lap = s.t + s.fit;
     if (slot < need(s.dIn)) errors.push(`La fresa de cajas (${f(s.dIn)} mm) no cabe en cajas de ${f(slot)} mm: necesita al menos ${f(need(s.dIn))} mm. Usa la de 1/8" o un tablero más grueso.`);
-    if (m.panels.some(p => Object.values(p.edges).flat().some(e => e.d < 0 && e.b - e.a < need(s.dOut)))) errors.push(`La fresa de contorno (${f(s.dOut)} mm) no cabe en las ranuras de media madera de ${f(lap)} mm.`);
+    if (m.panels.some(p => Object.values(p.edges).flat().some(e => e.d < 0 && e.b - e.a < need(s.dOut)))) errors.push(`La fresa de contorno (${f(s.dOut)} mm) no cabe en las ranuras de ${f(Math.min(lap, ...m.panels.flatMap(p => Object.values(p.edges).flat().filter(e => e.d < 0).map(e => e.b - e.a))))} mm.`);
     if (s.kind !== 'table' && m.gap < 60) errors.push(`Los entrepaños quedan a ${f(m.gap)} mm entre sí. Quita alguno o aumenta el alto.`);
-    if (s.kind !== 'table' && m.span < 80) errors.push('Las divisiones quedan demasiado juntas. Quita alguna o aumenta el ancho.');
+    if (s.kind === 'carcass' && m.span < 80) errors.push('Las divisiones quedan demasiado juntas. Quita alguna o aumenta el ancho.');
     if (s.kind === 'table' && m.gap < 20) errors.push('El travesaño choca con la parte baja de la pata. Reduce su alto o aumenta el alto del mueble.');
     if (s.kind !== 'shelf' && m.panels.some(p => p.w < 60 || p.h < 40 || (s.kind === 'table' && p.name.startsWith('Pata') && p.w < 200))) errors.push('Alguna pieza queda demasiado chica con estas medidas. Aumenta el ancho o el fondo, o reduce el vuelo.');
     if (s.doors && s.t < 15) errors.push('La cazoleta de bisagra mide 12.5 mm de profundidad: con puertas usa tablero de 15 mm o más.');
     if (m.span > 50 * s.t) warns.push(`Claro de ${Math.round(m.span)} mm entre apoyos con tablero de ${f(s.t)} mm: puede pandearse con peso. ${s.kind === 'carcass' ? 'Agrega una división.' : s.kind === 'shelf' ? 'Agrega un brazo.' : 'Usa tablero más grueso.'}`);
     if (s.kind === 'shelf' && D300(s)) warns.push(`Con ${s.D} mm de fondo la palanca sobre el muro es grande. Para carga pesada usa soportes de acero ocultos.`);
+    const small = Math.min(...m.panels.flatMap(p => p.circles.map(c => c.d)));
+    if (small <= s.dIn) warns.push(`Los barrenos de ${f(small)} mm son menores que la fresa de cajas (${f(s.dIn)} mm) y no llevan recorrido. Hazlos con broca o usa la fresa de 1/8".`);
+    if (m.panels.some(p => p.grooves.some(g => g.gw < s.dIn))) errors.push(`La fresa de cajas (${f(s.dIn)} mm) no cabe en el canal LED.`);
     m.panels.forEach((p, i) => {
+      // Canal ciego: pasadas paralelas a lo ancho, con 20 % de traslape o más.
+      p.grv = p.grooves.map(g => { const e = Math.max(0, g.gw / 2 - rI), n = Math.ceil(2 * e / (rI * 1.6)); return { depth: g.depth, tool: Array.from({ length: n + 1 }, (_, k) => grown(g, n ? -e + 2 * e * k / n : 0)), part: [grown(g, -g.gw / 2), grown(g, g.gw / 2)] }; });
       p.id = i; const o = outline(p);
       p.fin = [finished(o, rO, s.dog), ...p.holes.map(h => finished(holePoly(h), rI, s.dog)), ...p.cuts.map(c => finished(c, rO, false))];
       p.cut = [toolpath(o, rO, s.dog), ...p.holes.map(h => toolpath(holePoly(h), rI, s.dog)), ...p.cuts.map(c => toolpath(c, rO, false))];
@@ -254,9 +331,9 @@
     });
     const nest = pack(m.panels, s); 
     if (nest.left.length) errors.push('No caben en la placa: ' + [...new Set(nest.left.map(p => p.name))].join(', ') + '. Usa una placa mayor' + (s.grain ? ', permite girar la veta' : '') + ' o reduce el mueble.');
-    let len = 0; for (const p of m.panels) { for (const c of p.cut) len += pathLength(c); for (const c of p.circles) for (const r of rings(c, rI)) len += 2 * Math.PI * r; }
+    let len = 0; for (const p of m.panels) { for (const c of [...p.cut, ...p.grv.flatMap(g => g.tool)]) len += pathLength(c); for (const c of p.circles) for (const r of rings(c, rI)) len += 2 * Math.PI * r; }
     const area = m.panels.reduce((a, p) => a + p.sx * p.sy, 0) * s.qty;
-    return { s, lift: m.lift || 0, wall: !!m.wall, tall: m.tall || s.H, panels: m.panels, sheets: nest.sheets, errors, warns, length: len * s.qty, use: nest.sheets.length ? area / (nest.sheets.length * s.SL * s.SW) : 0 };
+    return { s, lift: m.lift || 0, wall: !!m.wall, tall: m.tall || s.H, hw: m.hw || [], panels: m.panels, sheets: nest.sheets, errors, warns, length: len * s.qty, use: nest.sheets.length ? area / (nest.sheets.length * s.SL * s.SW) : 0 };
   }
   // Radios del centro de fresa: solo contorno si atraviesa; vaciado concéntrico si es ciego.
   function rings(c, r) {
@@ -303,6 +380,7 @@
     for (const it of sheet.items) {
       const f = place(it), src = tool ? it.p.cut : it.p.fin;
       src.forEach((v, i) => { const big = i > it.p.holes.length; E.push({ k: 'poly', v: move(v, f), layer: big ? 'RECORTE_INT_F' + tag(s.dOut) : i ? 'CAJAS_INT_F' + tag(s.dIn) : 'CONTORNO_EXT_F' + tag(s.dOut), kind: big ? 'big' : i ? 'in' : 'out' }); });
+      for (const g of it.p.grv) for (const v of tool ? g.tool : g.part) E.push({ k: 'poly', v: move(v, f), layer: 'CANAL_LED_PROF_' + tag(g.depth) + '_F' + tag(s.dIn), kind: 'cup' });
       for (const c of it.p.circles) {
         const q = f(c.x, c.y), layer = (c.depth ? 'CAZOLETA_PROF_' + tag(c.depth) : 'BARRENO_PASANTE') + '_F' + tag(s.dIn);
         for (const r of tool ? rings(c, s.dIn / 2) : [c.d / 2]) E.push({ k: 'circle', x: q[0], y: q[1], r, layer, kind: c.depth ? 'cup' : 'in' });
@@ -353,7 +431,8 @@
 
   const base = { t: 18, fit: 0.2, dog: true, climb: true, tOut: '1/4', tIn: '1/8', d8: 3.175, d4: 6.35, SL: 2440, SW: 1220, margin: 10, sep: 6, grain: true, qty: 1, wood: 'abedul',
     over: 20, kick: 80, shelves: 3, divs: 0, back: 'full', doors: false, arch: 60, rails: 'center', railH: 140, low: false,
-    mount: 'floor', sink: 'vessel', sinkW: 420, sinkD: 300, faucet: true, drain: 'wall', units: 1, gapY: 300, arms: 3, topTabs: false };
+    mount: 'floor', sink: 'vessel', sinkW: 420, sinkD: 300, faucet: true, drain: 'wall', units: 1, gapY: 300, arms: 3, topTabs: false,
+    pedW: 320, rows: 3, centerH: 100, mirror: true, mW: 800, mH: 600, band: 60, ledW: 12, ledZ: 8 };
   const presets = {
     librero: { label: 'Librero', kind: 'carcass', W: 900, H: 1800, D: 320, shelves: 4, divs: 1 },
     gabinete: { label: 'Gabinete', kind: 'carcass', W: 900, H: 850, D: 420, shelves: 1, doors: true },
@@ -362,9 +441,10 @@
     escritorio: { label: 'Escritorio', kind: 'table', W: 1200, H: 750, D: 600, over: 40, rails: 'back', railH: 300, arch: 60 },
     banco: { label: 'Banco', kind: 'table', W: 420, H: 450, D: 320, over: 40, rails: 'center', railH: 120, arch: 60 },
     vanity: { label: 'Vanity', kind: 'vanity', W: 900, H: 800, D: 520, shelves: 1, doors: true, kick: 100, back: 'rail' },
-    repisa: { label: 'Repisa flotante', kind: 'shelf', W: 900, H: 80, D: 250, over: 15, units: 2 }
+    repisa: { label: 'Repisa flotante', kind: 'shelf', W: 900, H: 80, D: 250, over: 15, units: 2 },
+    tocador: { label: 'Tocador', kind: 'dresser', W: 1200, H: 760, D: 450, over: 20, kick: 80, wood: 'rosa' }
   };
   const resolve = s => ({ ...s, dOut: s.tOut === '1/8' ? s.d8 : s.d4, dIn: s.tIn === '1/8' ? s.d8 : s.d4 });
-  const API = { build: s => build(resolve(s)), base, presets, outline, holePoly, finished, toolpath, reverse, flatten, place, move, rings, entities, dxf, svg, svgPath, csv, zip, pathLength, CUP };
+  const API = { build: s => build(resolve(s)), base, presets, outline, holePoly, finished, toolpath, reverse, flatten, place, move, rings, entities, dxf, svg, svgPath, grown, csv, zip, pathLength, CUP };
   if (typeof module !== 'undefined') module.exports = API; else root.CNC = API;
 })(this);
